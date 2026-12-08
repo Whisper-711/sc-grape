@@ -15,6 +15,7 @@ legacy values.
 from __future__ import annotations
 
 import argparse
+import math
 import os
 import sys
 from pathlib import Path
@@ -35,6 +36,28 @@ from settings import (  # noqa: E402
     PREVIEW_CHARS,
     REQUEST_TIMEOUT,
 )
+
+
+def positive_timeout(value: str) -> float:
+    """argparse type for ``--timeout``: a finite number of seconds above zero.
+
+    ``requests`` requires a positive timeout; rejecting bad input here keeps the
+    error a normal CLI usage error instead of a mid-request exception.
+    """
+
+    try:
+        seconds = float(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(
+            "timeout must be a number of seconds, got {!r}".format(value)
+        )
+    if not math.isfinite(seconds) or seconds <= 0:
+        raise argparse.ArgumentTypeError(
+            "timeout must be a finite number greater than 0, got {!r}".format(
+                value
+            )
+        )
+    return seconds
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -62,9 +85,13 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--timeout",
-        type=float,
+        type=positive_timeout,
         default=REQUEST_TIMEOUT,
-        help="Request timeout in seconds (default: %(default)s)",
+        metavar="SECONDS",
+        help=(
+            "HTTP request timeout in seconds; must be a finite number > 0 "
+            "(default: %(default)s)"
+        ),
     )
     parser.add_argument(
         "--preview-chars",

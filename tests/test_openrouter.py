@@ -13,7 +13,7 @@ import os
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from datetime import datetime
 from pathlib import Path
 from unittest import mock
@@ -256,6 +256,14 @@ class DownloaderTests(unittest.TestCase):
             call["headers"]["referer"],
             "https://openrouter.ai/x-ai/grok-4.3-20260430/activity",
         )
+
+    def test_custom_timeout_is_used_for_the_request(self):
+        session = FakeSession()
+        downloader = OpenRouterActivityDownloader(session=session, timeout=2.5)
+
+        downloader.download(DEFAULT_PERMASLUG)
+
+        self.assertEqual(session.calls[0]["timeout"], 2.5)
 
     def test_download_propagates_transport_errors_for_the_action_to_report(self):
         session = FakeSession(error=RuntimeError("network down"))
@@ -516,6 +524,54 @@ class CliTests(unittest.TestCase):
         self.assertIsNone(args.output_dir)
         self.assertEqual(args.timeout, REQUEST_TIMEOUT)
         self.assertEqual(args.preview_chars, PREVIEW_CHARS)
+
+    def test_timeout_defaults_to_thirty_seconds(self):
+        args = openrouter.build_parser().parse_args([])
+        self.assertEqual(args.timeout, 30)
+
+    def test_timeout_accepts_fractional_seconds(self):
+        args = openrouter.build_parser().parse_args(["--timeout", "2.5"])
+        self.assertEqual(args.timeout, 2.5)
+
+    def test_timeout_rejects_non_positive_and_non_finite_values(self):
+        for value in ("0", "-1", "nan", "inf"):
+            with self.subTest(value=value):
+                stderr = io.StringIO()
+                with redirect_stderr(stderr):
+                    with self.assertRaises(SystemExit) as caught:
+                        openrouter.build_parser().parse_args(
+                            ["--timeout", value]
+                        )
+
+                self.assertEqual(caught.exception.code, 2)
+                self.assertIn("timeout", stderr.getvalue())
+
+    def test_timeout_rejects_non_numeric_values(self):
+        stderr = io.StringIO()
+        with redirect_stderr(stderr):
+            with self.assertRaises(SystemExit) as caught:
+                openrouter.build_parser().parse_args(["--timeout", "abc"])
+
+        self.assertEqual(caught.exception.code, 2)
+        self.assertIn("timeout must be a number", stderr.getvalue())
+
+    def test_cli_default_timeout_is_forwarded_to_downloader(self):
+        RecordingDownloader.instances = []
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch(
+                "openrouter.OpenRouterActivityDownloader", RecordingDownloader
+            ):
+                with mock.patch("action.datetime") as fake_datetime:
+                    fake_datetime.now.return_value = FIXED_NOW
+                    with redirect_stdout(io.StringIO()):
+                        exit_code = openrouter.main(["--output-dir", tmp])
+
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(len(RecordingDownloader.instances), 1)
+        self.assertEqual(
+            RecordingDownloader.instances[0].init_kwargs["timeout"],
+            REQUEST_TIMEOUT,
+        )
 
     def test_no_argument_cli_writes_snapshot_to_current_directory(self):
         previous_cwd = os.getcwd()

@@ -21,7 +21,7 @@ GET https://openrouter.ai/api/frontend/stats/model-activity
 | 项目 | 原脚本行为 | 改造后 |
 | --- | --- | --- |
 | 入口 | `python openrouter.py`，无参数 | 相同；新增参数均有兼容默认值 |
-| 请求 | 单次 GET，`trust_env=False`、`proxies={}`、`timeout=30` | 相同 |
+| 请求 | 单次 GET，`trust_env=False`、`proxies={}`、`timeout=30` | 相同；`--timeout` 默认 30 秒，可覆盖 |
 | 请求头 | `accept` / `referer` / Chrome UA | 相同；`referer` 由 `permaslug` 生成 |
 | 标准输出 | 状态码横幅 + `前1000字符` + 保存路径 | 逐行一致 |
 | 文件名 | `gpt4o_mini_transcribe_activity_<YYYYmmdd_HHMMSS>.json` | 默认模型完全一致 |
@@ -71,33 +71,25 @@ fallback，用来保证原 CLI 在只有 `requests` 的环境里仍可启动。�
 > `degree36.project.json`，请在该环境执行框架检查，并把 `contract_version`
 > 直接取自检查输出的 `rule_set_version`；本仓库不臆造该版本号。
 
-## 使用
+## 运行示例
+
+以下命令都在仓库根目录执行，不需要设置环境变量或 API token。
+
+### 1. 安装依赖
 
 ```bash
-# 与原脚本完全相同的用法
-python openrouter.py
-
-# 采集其他模型
-python openrouter.py --permaslug x-ai/grok-4.3-20260430 --variant standard
-
-# 指定输出目录和超时
-python openrouter.py --output-dir ./data --timeout 15
-
-# 查看全部参数
-python openrouter.py --help
+python -m pip install -r requirements.txt
 ```
 
-可用参数：
+### 2. 默认运行（超时 30 秒）
 
-| 参数 | 默认值 | 说明 |
-| --- | --- | --- |
-| `--permaslug` | `openai/gpt-4o-mini-transcribe` | OpenRouter 模型标识 |
-| `--variant` | `standard` | activity variant |
-| `--output-dir` | 当前工作目录 | 快照输出目录（不存在时自动创建） |
-| `--timeout` | `30` | 请求超时秒数 |
-| `--preview-chars` | `1000` | stdout 预览字符数 |
+```bash
+python openrouter.py
+```
 
-### 输出示例
+等价于 `--permaslug openai/gpt-4o-mini-transcribe --variant standard
+--timeout 30`。它会在当前工作目录写入
+`gpt4o_mini_transcribe_activity_<YYYYmmdd_HHMMSS>.json`，控制台示例输出：
 
 ```text
 ============================================================
@@ -108,8 +100,55 @@ python openrouter.py --help
 
 {"data": ...}
 
-数据已保存到: gpt4o_mini_transcribe_activity_20260102_030405.json
+数据已保存到: gpt4o_mini_transcribe_activity_20261208_153800.json
 ```
+
+### 3. 自定义超时
+
+`--timeout` 的单位是秒，接受浮点数，且必须大于 0。它只影响本次 HTTP GET 的
+等待上限，不影响重试（本工具没有重试）或落盘格式：
+
+```bash
+# 网络较慢时放宽到 60 秒
+python openrouter.py --timeout 60
+
+# 希望快速失败时使用 2.5 秒
+python openrouter.py --timeout 2.5
+```
+
+请求超时后仍沿用原脚本的失败路径：打印 `请求失败:` 和异常文本，进程退出码为
+0，且不会生成快照文件。`0`、负数、`nan`/`inf` 和非数字会作为命令行参数错误
+直接拒绝（退出码 2），不会发起请求。
+
+### 4. 指定模型、输出目录和超时
+
+```bash
+python openrouter.py \
+  --permaslug x-ai/grok-4.3-20260430 \
+  --variant standard \
+  --output-dir ./data \
+  --timeout 15
+```
+
+输出目录不存在时会自动创建。默认模型的文件名保持旧脚本的
+`gpt4o_mini_transcribe_activity_*` 不变；其他模型使用由 `--permaslug` 推导出的
+确定性文件名。
+
+### 5. 查看帮助
+
+```bash
+python openrouter.py --help
+```
+
+可用参数：
+
+| 参数 | 默认值 | 说明 |
+| --- | --- | --- |
+| `--permaslug` | `openai/gpt-4o-mini-transcribe` | OpenRouter 模型标识 |
+| `--variant` | `standard` | activity variant |
+| `--output-dir` | 当前工作目录 | 快照输出目录（不存在时自动创建） |
+| `--timeout` | `30` | HTTP 请求超时秒数（浮点数，必须 > 0） |
+| `--preview-chars` | `1000` | stdout 预览字符数 |
 
 ## 测试
 
@@ -134,6 +173,8 @@ python -m pytest -q
 - 请求 URL、参数、请求头、超时、证书校验与 Session 设置；
 - 自建 Session 被关闭、注入 Session 保持打开；
 - 无参数 CLI 在当前目录落盘、可选参数（permaslug/variant/timeout/preview）透传；
+- `--timeout` 默认 30 秒、接受小数秒，并拒绝 0、负数、`nan`/`inf` 和非数字；
+- CLI 默认超时与显式 `--timeout` 都透传到 Downloader 和实际 HTTP 请求；
 - CLI 请求失败仍返回 0 且不写文件。
 
 安装 degree36 的环境还会额外校验 Action 的 MRO 包含真实

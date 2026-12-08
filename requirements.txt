@@ -1,0 +1,3 @@
+requests>=2.31
+pytest>=8.0
+# degree36 is installed from the internal framework source tree, not PyPI.

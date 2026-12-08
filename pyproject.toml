@@ -1,0 +1,17 @@
+[project]
+name = "sc-grape"
+version = "0.1.0"
+description = "OpenRouter model-activity snapshot collector (degree36 0.4)"
+requires-python = ">=3.9"
+# degree36 is installed from the internal framework source tree, not PyPI.
+dependencies = [
+    "requests>=2.31",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
